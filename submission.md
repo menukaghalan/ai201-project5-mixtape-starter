@@ -37,3 +37,13 @@ How I found the root cause: I traced `GET /feed/<user_id>/listening-now` in `rou
 The root cause: The listening-now feature was using a full 24-hour window. That makes an event from hours ago, or from yesterday if it is still within 24 hours, look like current listening activity.
 
 Your fix and side-effect check: I changed `RECENT_THRESHOLD` to 30 minutes and added `tests/test_feed.py::test_listening_now_excludes_stale_friend_events`. The existing query ordering and per-friend deduplication still work; the only changed behavior is which events qualify as current.
+
+## Issue #3: The same song keeps showing up twice in search
+
+How I reproduced it: I used the existing `tests/test_search.py::test_search_no_duplicates_multi_tag_song` scenario. A song with three tags, such as "Crown Heights Anthem", matches the title query once as a song but has three rows in the `song_tags` join table. The expected search result should contain that song once.
+
+How I found the root cause: I traced `GET /songs/search` in `routes/songs.py` to `search_songs()` in `services/search_service.py`. The query searched only `Song.title` and `Song.artist`, but it also performed an `outerjoin()` to `song_tags`.
+
+The root cause: Joining `Song` to `song_tags` multiplies rows for songs with multiple tags. Since the search predicate did not use tag fields, the join added no filtering value and created duplicate result rows for multi-tag songs.
+
+Your fix and side-effect check: I removed the unnecessary join and unused tag imports. Song dictionaries still include tags through the `Song.tags` relationship in `Song.to_dict()`, while songs with zero, one, or many tags now come from one `Song` query row each.
