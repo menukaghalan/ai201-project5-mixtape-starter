@@ -47,3 +47,13 @@ How I found the root cause: I traced `GET /songs/search` in `routes/songs.py` to
 The root cause: Joining `Song` to `song_tags` multiplies rows for songs with multiple tags. Since the search predicate did not use tag fields, the join added no filtering value and created duplicate result rows for multi-tag songs.
 
 Your fix and side-effect check: I removed the unnecessary join and unused tag imports. Song dictionaries still include tags through the `Song.tags` relationship in `Song.to_dict()`, while songs with zero, one, or many tags now come from one `Song` query row each.
+
+## Issue #4: I got notified when a friend added my song to a playlist but not when they rated it
+
+How I reproduced it: I created a song shared by one user and rated it as a different user through `rate_song()`. A `Rating` row was created, but querying `Notification` for the sharer returned no `song_rated` notification.
+
+How I found the root cause: I compared the two interaction paths in `services/notification_service.py`. `add_to_playlist()` validates the song, actor, and playlist, writes the playlist change, then calls `create_notification()` for the original sharer. `rate_song()` validated the song and rater and committed the rating, but then returned immediately.
+
+The root cause: The rating path did not include the notification creation step that the playlist-add path had. This was an architectural omission in the service flow, not a route issue: `routes/songs.py` correctly calls `rate_song()`, but the service never notified the song owner.
+
+Your fix and side-effect check: I added a `song_rated` notification after the rating commit when the rater is not the song sharer, and added `tests/test_notifications.py` coverage for both rating someone else's song and rating your own song. Existing rating creation/update behavior is unchanged.
