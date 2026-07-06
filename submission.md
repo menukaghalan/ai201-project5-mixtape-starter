@@ -57,3 +57,13 @@ How I found the root cause: I compared the two interaction paths in `services/no
 The root cause: The rating path did not include the notification creation step that the playlist-add path had. This was an architectural omission in the service flow, not a route issue: `routes/songs.py` correctly calls `rate_song()`, but the service never notified the song owner.
 
 Your fix and side-effect check: I added a `song_rated` notification after the rating commit when the rater is not the song sharer, and added `tests/test_notifications.py` coverage for both rating someone else's song and rating your own song. Existing rating creation/update behavior is unchanged.
+
+## Issue #5: The last song in a playlist never shows up
+
+How I reproduced it: I used the existing `tests/test_playlists.py::test_playlist_returns_all_songs` scenario. The fixture creates a playlist with five ordered songs, but `get_playlist_songs()` returned only four because the serialized list omitted the last query result.
+
+How I found the root cause: I traced `GET /playlists/<playlist_id>/songs` in `routes/playlists.py` to `get_playlist_songs()` in `services/playlist_service.py`. The SQL query joined `Song` to `playlist_entries`, filtered by playlist ID, and ordered by `position`, which was correct. The problem was in the return line.
+
+The root cause: The function returned `[song.to_dict() for song in songs[:-1]]`. In Python, `songs[:-1]` means every item except the final one, so the service intentionally discarded the last song after retrieving it correctly.
+
+Your fix and side-effect check: I changed the return line to serialize `songs` instead of `songs[:-1]`. Empty playlists still return an empty list, and ordering is still controlled by `playlist_entries.position`.
