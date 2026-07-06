@@ -27,3 +27,13 @@ How I found the root cause: I traced `POST /songs/<song_id>/listen` in `routes/s
 The root cause: The streak rules say a streak increments on consecutive calendar days, but the code added an extra `today.weekday() != 6` condition. Python `weekday()` returns `6` for Sunday, so listening on Saturday and then Sunday matched `days_since_last == 1` but failed the weekday check and fell into the reset branch.
 
 Your fix and side-effect check: I changed the condition to increment for any `days_since_last == 1`. This keeps same-day listens unchanged, still resets after skipped days, and now treats Saturday-to-Sunday the same as every other consecutive-day pair.
+
+## Issue #2: Friends Listening Now shows people from yesterday
+
+How I reproduced it: I created the service-level scenario from the seed data comments: one friend listened 10 minutes ago and another listened 2 hours ago. Calling `get_friends_listening_now()` should include only the recent friend, but the starter code used a 24-hour cutoff, so the older event was still eligible.
+
+How I found the root cause: I traced `GET /feed/<user_id>/listening-now` in `routes/feed.py` to `get_friends_listening_now()` in `services/feed_service.py`. The query filters `ListeningEvent.listened_at >= cutoff`, and `cutoff` came from `RECENT_THRESHOLD = timedelta(hours=24)`.
+
+The root cause: The listening-now feature was using a full 24-hour window. That makes an event from hours ago, or from yesterday if it is still within 24 hours, look like current listening activity.
+
+Your fix and side-effect check: I changed `RECENT_THRESHOLD` to 30 minutes and added `tests/test_feed.py::test_listening_now_excludes_stale_friend_events`. The existing query ordering and per-friend deduplication still work; the only changed behavior is which events qualify as current.
